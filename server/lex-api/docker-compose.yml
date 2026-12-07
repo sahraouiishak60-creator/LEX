@@ -1,0 +1,17 @@
+services:
+  lex-api:
+    build: .
+    container_name: lex-api
+    restart: unless-stopped
+    env_file:
+      - .env
+    ports:
+      - "8000:8000"
+    volumes:
+      - lex-data:/data
+    # Limit resources to protect small hosts. Increase only after testing.
+    mem_limit: 3g
+    cpus: 2.0
+
+volumes:
+  lex-data:
