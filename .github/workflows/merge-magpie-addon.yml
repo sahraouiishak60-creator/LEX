@@ -1,0 +1,110 @@
+
+name: Merge MagpieTTS Add-on into LEX
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  merge-and-build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Validate and extract ZIP
+        shell: bash
+        run: |
+          set -euo pipefail
+          ZIP="LEX-MagpieTTS-AddOn-v2.zip"
+          test -f "$ZIP"
+
+          python3 - <<'PY'
+          import zipfile
+          from pathlib import PurePosixPath, Path
+
+          archive = "LEX-MagpieTTS-AddOn-v2.zip"
+          prefix = "LEX-MagpieTTS-AddOn/"
+          allowed = {
+              prefix + "README_AR.md",
+              prefix + "tools/README_AR.md",
+              prefix + "tools/apply_patch.py",
+              prefix + "docs/SOURCES.md",
+              prefix + "docs/INTEGRATION_NOTES.md",
+              prefix + "server/NOTICE.md",
+              prefix + "server/README_AR.md",
+              prefix + ".github/workflows/build-magpie-addon.yml",
+              prefix + "app/src/main/java/com/lex/videoeditor/voice/MagpieVoiceStudio.kt",
+              prefix + "app/src/main/java/com/lex/videoeditor/voice/MagpieTtsClient.kt",
+          }
+
+          with zipfile.ZipFile(archive) as z:
+              names = set(z.namelist())
+              if names != allowed:
+                  raise SystemExit("ZIP contents do not match the approved file list")
+
+              for name in sorted(allowed):
+                  p = PurePosixPath(name)
+                  if p.is_absolute() or ".." in p.parts:
+                      raise SystemExit("Unsafe ZIP path")
+
+                  destination = Path("staging").joinpath(*p.parts)
+                  destination.parent.mkdir(parents=True, exist_ok=True)
+                  destination.write_bytes(z.read(name))
+                  print("Validated:", name)
+          PY
+
+      - name: Merge add-on files
+        shell: bash
+        run: |
+          set -euo pipefail
+          ROOT="staging/LEX-MagpieTTS-AddOn"
+
+          mkdir -p app tools docs server .github/workflows
+
+          cp -a "$ROOT/app/." app/
+          cp -a "$ROOT/tools/." tools/
+          cp -a "$ROOT/docs/." docs/
+          cp -a "$ROOT/server/." server/
+
+          cp "$ROOT/.github/workflows/build-magpie-addon.yml" \
+             .github/workflows/build-magpie-addon.yml
+
+      - name: Connect Magpie studio to the app
+        run: python3 tools/apply_patch.py
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Gradle 8.9
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.9"
+
+      - name: Build LEX APK
+        run: gradle --no-daemon :app:assembleDebug
+
+      - name: Upload Magpie APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: LEX-magpie-debug-apk
+          path: app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Save merged files to GitHub
+        shell: bash
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add app tools docs server .github/workflows/build-magpie-addon.yml
+          git commit -m "Integrate MagpieTTS voice studio" || exit 0
+          git push
