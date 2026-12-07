@@ -34,6 +34,7 @@ import androidx.compose.ui.unit.sp
 import com.lex.videoeditor.data.*
 import com.lex.videoeditor.media.VideoExporter
 import com.lex.videoeditor.voice.VoicePreview
+import com.lex.videoeditor.voice.MagpieVoiceStudio
 import kotlinx.coroutines.launch
 import java.io.File
 
@@ -236,32 +237,7 @@ private fun LexApp() {
                         }
                     }
                     3 -> {
-                        Text("استوديو الأصوات", color = LexYellow, fontSize = 22.sp, fontWeight = FontWeight.Bold)
-                        Text("معاينة النطق باستخدام محرك تحويل النص إلى كلام المثبت على جهازك.", color = Color.LightGray, fontSize = 12.sp)
-                        Spacer(Modifier.height(12.dp))
-                        var expanded by remember { mutableStateOf(false) }
-                        ExposedDropdownMenuBox(expanded = expanded, onExpandedChange = { expanded = !expanded }) {
-                            OutlinedTextField(
-                                value = voiceLanguage, onValueChange = {}, readOnly = true,
-                                label = { Text("اللغة") }, modifier = Modifier.menuAnchor().fillMaxWidth()
-                            )
-                            ExposedDropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
-                                listOf("العربية الفصحى", "English", "Français", "Español").forEach { language ->
-                                    DropdownMenuItem(text = { Text(language) }, onClick = { voiceLanguage = language; expanded = false })
-                                }
-                            }
-                        }
-                        OutlinedTextField(voiceText, { voiceText = it }, label = { Text("النص المراد نطقه") }, modifier = Modifier.fillMaxWidth().heightIn(min = 130.dp))
-                        Button(
-                            onClick = {
-                                val error = voice.speak(voiceText, voiceLanguage)
-                                status = error ?: "يتم تشغيل معاينة الصوت عبر محرك الهاتف."
-                            },
-                            modifier = Modifier.fillMaxWidth().padding(top = 10.dp),
-                            colors = ButtonDefaults.buttonColors(containerColor = LexYellow, contentColor = LexBlack)
-                        ) { Icon(Icons.Default.VolumeUp, null); Text(" معاينة الصوت") }
-                        Text(if (voiceReady) "محرك النطق جاهز" else "يتم تهيئة محرك النطق أو لم يتوفر بعد", color = Color.Gray, fontSize = 12.sp)
-                        InfoCard("بخصوص أصوات الذكاء الاصطناعي", "هذه النسخة تستخدم Android TextToSpeech الموجود في الجهاز، وليست خدمة استنساخ صوت أو توليد AI سحابية. قد تحتاج إلى تثبيت بيانات اللغات من إعدادات تحويل النص إلى كلام.")
+                        MagpieVoiceStudio()
                     }
                 }
                 Spacer(Modifier.height(10.dp))
