@@ -1,0 +1,74 @@
+
+name: Inspect Magpie Add-on Source
+
+on:
+  push:
+    paths:
+      - "LEX-MagpieTTS-AddOn.zip"
+      - ".github/workflows/inspect-magpie-source.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  inspect:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Extract and validate source files
+        shell: bash
+        run: |
+          set -euo pipefail
+          ZIP="LEX-MagpieTTS-AddOn.zip"
+          test -f "$ZIP"
+          unzip -t "$ZIP"
+          mkdir -p review
+          python3 - <<'PY'
+          import zipfile
+          from pathlib import PurePosixPath
+          import os
+
+          z = zipfile.ZipFile("LEX-MagpieTTS-AddOn.zip")
+          allowed = {
+              "LEX-MagpieTTS-AddOn/README_AR.md",
+              "LEX-MagpieTTS-AddOn/tools/README_AR.md",
+              "LEX-MagpieTTS-AddOn/tools/apply_patch.py",
+              "LEX-MagpieTTS-AddOn/docs/SOURCES.md",
+              "LEX-MagpieTTS-AddOn/docs/INTEGRATION_NOTES.md",
+              "LEX-MagpieTTS-AddOn/server/NOTICE.md",
+              "LEX-MagpieTTS-AddOn/server/README_AR.md",
+              "LEX-MagpieTTS-AddOn/.github/workflows/build-magpie-addon.yml",
+              "LEX-MagpieTTS-AddOn/app/src/main/java/com/lex/videoeditor/voice/MagpieVoiceStudio.kt",
+              "LEX-MagpieTTS-AddOn/app/src/main/java/com/lex/videoeditor/voice/MagpieTtsClient.kt",
+          }
+
+          if set(z.namelist()) != allowed:
+              raise SystemExit("ZIP entries differ from expected file list")
+
+          for name in sorted(allowed):
+              p = PurePosixPath(name)
+              if p.is_absolute() or ".." in p.parts:
+                  raise SystemExit("Unsafe ZIP path")
+
+              data = z.read(name)
+              if b"\x00" in data:
+                  raise SystemExit(f"Unexpected binary content: {name}")
+
+              out = PurePosixPath("review") / PurePosixPath(*p.parts[1:])
+              os.makedirs(str(out.parent), exist_ok=True)
+              with open(str(out), "wb") as f:
+                  f.write(data)
+
+              print(f"EXTRACTED {out} ({len(data)} bytes)")
+          PY
+
+      - name: Upload review files
+        uses: actions/upload-artifact@v4
+        with:
+          name: magpie-source-for-review
+          path: review/
+          if-no-files-found: error
+          retention-days: 7
