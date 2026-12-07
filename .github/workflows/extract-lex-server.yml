@@ -1,0 +1,45 @@
+
+name: Extract LEX Server Starter
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  extract-server:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Verify ZIP package
+        run: |
+          test -f LEX_SERVER_STARTER.zip
+          unzip -t LEX_SERVER_STARTER.zip
+
+      - name: Extract server files
+        run: |
+          mkdir -p server/lex-api
+          unzip -o LEX_SERVER_STARTER.zip -d /tmp/lex-server-package
+          cp -a /tmp/lex-server-package/server/lex-api/. server/lex-api/
+
+      - name: Verify extracted files
+        run: |
+          test -f server/lex-api/app/main.py
+          test -f server/lex-api/requirements.txt
+          find server/lex-api -maxdepth 3 -type f | sort
+
+      - name: Commit extracted files
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add server/lex-api
+          if git diff --cached --quiet; then
+            echo "No changes to commit."
+          else
+            git commit -m "Extract LEX server starter package"
+            git push
+          fi
