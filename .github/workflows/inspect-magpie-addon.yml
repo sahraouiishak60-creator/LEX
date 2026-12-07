@@ -1,0 +1,30 @@
+
+name: Inspect Magpie Add-on ZIP
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  inspect:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Inspect ZIP safely
+        run: |
+          set -euo pipefail
+          ZIP="LEX-MagpieTTS-AddOn.zip"
+          test -f "$ZIP"
+          echo "=== ZIP integrity ==="
+          unzip -t "$ZIP"
+          echo "=== Contents ==="
+          unzip -Z1 "$ZIP" | sort
+          echo "=== Unsafe paths ==="
+          if unzip -Z1 "$ZIP" | grep -E '(^/|(^|/)\.\.(/|$)|^[A-Za-z]:)'; then
+            echo "Unsafe path detected"
+            exit 1
+          fi
+          echo "Inspection complete. Nothing extracted."
