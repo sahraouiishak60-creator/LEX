@@ -1,4 +1,3 @@
-
 name: Merge MagpieTTS Add-on into LEX
 
 on:
@@ -105,6 +104,13 @@ jobs:
           set -euo pipefail
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add app tools docs server .github/workflows/build-magpie-addon.yml
-          git commit -m "Integrate MagpieTTS voice studio" || exit 0
+
+          git add app tools docs server
+
+          if git diff --cached --quiet; then
+            echo "No merged files to save."
+            exit 0
+          fi
+
+          git commit -m "Integrate MagpieTTS voice studio"
           git push
