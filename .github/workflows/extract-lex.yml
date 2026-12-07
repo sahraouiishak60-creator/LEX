@@ -2,9 +2,6 @@
 name: Extract LEX ZIP
 
 on:
-  push:
-    paths:
-      - "LEX-android-project.zip"
   workflow_dispatch:
 
 permissions:
@@ -17,17 +14,17 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Extract project
+      - name: Extract LEX project
         run: |
           unzip -q LEX-android-project.zip -d extracted
           cp -a extracted/LEX/. .
           rm -rf extracted
-          rm -f LEX-android-project.zip
 
-      - name: Commit extracted files
+      - name: Commit project files
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add -A
-          git commit -m "Extract LEX Android project" || exit 0
+          git reset -- .github/workflows/
+          git commit -m "Extract LEX Android project files" || exit 0
           git push
