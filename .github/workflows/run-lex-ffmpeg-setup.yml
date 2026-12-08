@@ -1,0 +1,57 @@
+
+name: Run LEX FFmpeg Integration Test
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - "LEX_FFMPEG_TEST_SETUP.zip"
+      - ".github/workflows/run-lex-ffmpeg-setup.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  test-render:
+    runs-on: ubuntu-latest
+
+    defaults:
+      run:
+        working-directory: server/lex-api
+
+    env:
+      DATA_DIR: /tmp/lex-ffmpeg-test-data
+      FFMPEG_BIN: ffmpeg
+      FFPROBE_BIN: ffprobe
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install FFmpeg
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg
+          ffmpeg -version
+          ffprobe -version
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Extract test package
+        run: |
+          unzip -o ../../LEX_FFMPEG_TEST_SETUP.zip -d /tmp/lex-ffmpeg-package
+          cp /tmp/lex-ffmpeg-package/server/lex-api/tests/test_ffmpeg_render.py tests/
+
+      - name: Install Python dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements-dev.txt
+
+      - name: Check Python syntax
+        run: python -m compileall -q app tests
+
+      - name: Run FFmpeg render test
+        run: python -m pytest -v tests/test_ffmpeg_render.py
