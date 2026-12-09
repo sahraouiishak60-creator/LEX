@@ -1,4 +1,3 @@
-
 import json
 import mimetypes
 import urllib.parse
@@ -135,6 +134,7 @@ def search_openverse(query: str, kind: str, limit: int = 5):
 
 # --------------------------------------------------
 # Internet Archive search
+# Includes preview and file metadata
 # --------------------------------------------------
 
 def search_internet_archive(query: str, kind: str, limit: int = 5):
@@ -174,9 +174,10 @@ def search_internet_archive(query: str, kind: str, limit: int = 5):
             continue
 
         try:
+            encoded_id = urllib.parse.quote(identifier, safe="")
+
             metadata_url = (
-                "https://archive.org/metadata/"
-                + urllib.parse.quote(identifier, safe="")
+                "https://archive.org/metadata/" + encoded_id
             )
 
             metadata = request_json(metadata_url, timeout=20)
@@ -200,11 +201,24 @@ def search_internet_archive(query: str, kind: str, limit: int = 5):
             if not filename:
                 continue
 
+            encoded_filename = urllib.parse.quote(
+                filename,
+                safe="/",
+            )
+
             download_url = (
                 "https://archive.org/download/"
-                + urllib.parse.quote(identifier, safe="")
+                + encoded_id
                 + "/"
-                + urllib.parse.quote(filename, safe="/")
+                + encoded_filename
+            )
+
+            source_url = (
+                "https://archive.org/details/" + encoded_id
+            )
+
+            thumbnail_url = (
+                "https://archive.org/services/img/" + encoded_id
             )
 
             license_url = (
@@ -212,24 +226,46 @@ def search_internet_archive(query: str, kind: str, limit: int = 5):
                 or metadata_info.get("license_url")
             )
 
+            file_size = selected_file.get("size")
+
+            try:
+                file_size = int(file_size) if file_size else None
+            except (TypeError, ValueError):
+                file_size = None
+
+            file_format = selected_file.get("format")
+            mime_type = mimetypes.guess_type(filename)[0]
+
+            if not mime_type:
+                mime_type = (
+                    "video/mp4" if kind == "video"
+                    else "audio/mpeg" if kind == "audio"
+                    else "image/jpeg"
+                )
+
             results.append({
                 "title": document.get("title") or filename,
-                "source_url": (
-                    "https://archive.org/details/"
-                    + urllib.parse.quote(identifier, safe="")
-                ),
+                "source_url": source_url,
                 "download_url": download_url,
+                "thumbnail": thumbnail_url,
                 "license": (
                     metadata_info.get("rights")
                     or "راجع صفحة المصدر قبل الاستخدام"
                 ),
+                "license_version": None,
                 "license_url": license_url,
                 "author": (
                     metadata_info.get("creator")
-                    or "Unknown"
+                    or "غير محدد"
                 ),
+                "description": metadata_info.get("description"),
                 "provider": "Internet Archive",
                 "media_type": kind,
+                "mime_type": mime_type,
+                "format": file_format,
+                "width": selected_file.get("width"),
+                "height": selected_file.get("height"),
+                "bytes": file_size,
             })
 
         except Exception:
@@ -551,4 +587,4 @@ def get_output_file(filename: str):
         path,
         media_type=media_type,
         filename=filename,
-    )
+)
