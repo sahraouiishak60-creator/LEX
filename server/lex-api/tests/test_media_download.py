@@ -1,5 +1,7 @@
+
 from app import main, media
 from fastapi.testclient import TestClient
+from fastapi import HTTPException
 
 
 client = TestClient(main.app)
@@ -53,7 +55,6 @@ def test_download_asset_saves_file_and_metadata(monkeypatch, tmp_path):
     }
 
     result = media.download_asset(item)
-
     saved_file = tmp_path / result["filename"]
 
     assert saved_file.exists()
@@ -129,3 +130,95 @@ def test_media_download_returns_error_when_download_fails(monkeypatch):
 
     assert response.status_code == 502
     assert "Download failed" in response.json()["detail"]
+
+
+def test_media_library_lists_saved_assets(monkeypatch):
+    assets = [
+        {
+            "id": "asset-001",
+            "filename": "video.mp4",
+            "title": "Test video",
+            "media_type": "video",
+        }
+    ]
+
+    monkeypatch.setattr(main, "list_json", lambda folder: assets)
+
+    response = client.get("/api/v1/media/library")
+
+    assert response.status_code == 200
+    data = response.json()
+
+    assert data["count"] == 1
+    assert data["assets"][0]["title"] == "Test video"
+    assert data["assets"][0]["preview_url"] == (
+        "/api/v1/media/assets/asset-001"
+    )
+    assert data["assets"][0]["download_url_local"] == (
+        "/api/v1/media/assets/asset-001"
+    )
+
+
+def test_media_library_skips_invalid_asset_entries(monkeypatch):
+    assets = [
+        {"id": "../outside", "filename": "video.mp4"},
+        {"id": "asset-002", "filename": "../outside.mp4"},
+        {"title": "Missing identifiers"},
+    ]
+
+    monkeypatch.setattr(main, "list_json", lambda folder: assets)
+
+    response = client.get("/api/v1/media/library")
+
+    assert response.status_code == 200
+    assert response.json()["count"] == 0
+
+
+def test_media_asset_preview_returns_file(monkeypatch, tmp_path):
+    asset_id = "preview-test-001"
+    filename = "preview.mp4"
+    content = b"LEX preview video content"
+
+    (tmp_path / filename).write_bytes(content)
+
+    metadata = {
+        "id": asset_id,
+        "filename": filename,
+        "title": "Preview test",
+        "media_type": "video",
+    }
+
+    import json
+    (tmp_path / f"{asset_id}.json").write_text(
+        json.dumps(metadata),
+        encoding="utf-8",
+    )
+
+    monkeypatch.setattr(main, "ASSETS", tmp_path)
+
+    response = client.get(
+        f"/api/v1/media/assets/{asset_id}"
+    )
+
+    assert response.status_code == 200
+    assert response.content == content
+    assert response.headers["content-type"].startswith("video/mp4")
+    assert "inline" in response.headers.get("content-disposition", "")
+
+
+def test_media_asset_preview_returns_404_for_missing_asset(monkeypatch, tmp_path):
+    monkeypatch.setattr(main, "ASSETS", tmp_path)
+
+    response = client.get(
+        "/api/v1/media/assets/does-not-exist"
+    )
+
+    assert response.status_code == 404
+
+
+def test_media_asset_preview_rejects_path_traversal():
+    try:
+        main.safe_asset_path("../outside")
+        assert False, "Expected invalid asset ID to be rejected"
+    except HTTPException as exc:
+        assert exc.status_code == 400
