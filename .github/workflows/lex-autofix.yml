@@ -95,6 +95,7 @@ jobs:
         if: steps.repair.outputs.repaired == 'true' && steps.tests.outcome == 'success'
         uses: peter-evans/create-pull-request@v7
         with:
+          base: main
           token: ${{ secrets.GITHUB_TOKEN }}
           branch: autofix/duplicate-test-${{ github.event.workflow_run.id }}
           delete-branch: true
