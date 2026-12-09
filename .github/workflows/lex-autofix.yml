@@ -19,14 +19,18 @@ jobs:
 
     runs-on: ubuntu-latest
 
+    env:
+      DATA_DIR: /tmp/lex-autofix-data
+      FFMPEG_BIN: ffmpeg
+      FFPROBE_BIN: ffprobe
+
     steps:
       - name: Checkout failed commit
         uses: actions/checkout@v4
         with:
           ref: ${{ github.event.workflow_run.head_sha }}
-          persist-credentials: false
 
-      - name: Detect and fix known duplicate test
+      - name: Detect and remove identical duplicate
         id: repair
         shell: bash
         run: |
@@ -34,32 +38,61 @@ jobs:
           from pathlib import Path
           import os
 
-          canonical = Path(
+          original = Path(
               "server/lex-api/tests/test_archive_metadata.py"
           )
-
           duplicate = Path(
               "server/lex-api/tests/server/lex-api/tests/test_archive_metadata.py"
           )
 
           repaired = False
 
-          if canonical.is_file() and duplicate.is_file():
-              if canonical.read_bytes() == duplicate.read_bytes():
+          if original.is_file() and duplicate.is_file():
+              if original.read_bytes() == duplicate.read_bytes():
                   duplicate.unlink()
-                  print("SAFE FIX: Removed identical duplicate test file.")
                   repaired = True
+                  print("Identical duplicate safely removed.")
               else:
-                  print("STOP: Files differ. No file was changed.")
+                  raise SystemExit(
+                      "STOP: The two files differ. No automatic repair."
+                  )
           else:
-              print("No matching duplicate pair found. No file was changed.")
+              raise SystemExit(
+                  "STOP: Expected duplicate pair was not found."
+              )
 
-          with open(os.environ["GITHUB_OUTPUT"], "a") as output:
-              output.write(f"repaired={'true' if repaired else 'false'}\n")
+          with open(os.environ["GITHUB_OUTPUT"], "a") as f:
+              f.write(f"repaired={'true' if repaired else 'false'}\n")
           PY
 
+      - name: Install system dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg tesseract-ocr fonts-dejavu-core
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install Python dependencies
+        working-directory: server/lex-api
+        run: |
+          mkdir -p "$DATA_DIR"
+          python -m pip install --upgrade pip
+          pip install -r requirements-dev.txt
+
+      - name: Run all server tests after repair
+        id: tests
+        working-directory: server/lex-api
+        shell: bash
+        run: |
+          set -o pipefail
+          python -m compileall -q app tests
+          python -m pytest -v 2>&1 | tee "$GITHUB_WORKSPACE/autofix-test-report.txt"
+
       - name: Create repair pull request
-        if: steps.repair.outputs.repaired == 'true'
+        if: steps.repair.outputs.repaired == 'true' && steps.tests.outcome == 'success'
         uses: peter-evans/create-pull-request@v7
         with:
           token: ${{ secrets.GITHUB_TOKEN }}
@@ -68,14 +101,22 @@ jobs:
           commit-message: "AutoFix: remove duplicate archive test"
           title: "LEX AutoFix: Remove duplicate test file"
           body: |
-            LEX AutoFix detected an identical duplicate test file.
+            AutoFix removed the identical nested test file.
 
-            It removed only the nested duplicate.
-            The original test file was preserved.
+            All server tests were run again after the repair
+            and passed successfully.
 
             Original failed workflow:
             ${{ github.event.workflow_run.html_url }}
 
-            Please review this change and merge only if appropriate.
+            Please review before merging.
           add-paths: |
             server/lex-api/tests/server/lex-api/tests/test_archive_metadata.py
+
+      - name: Upload test report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: lex-autofix-test-report
+          path: autofix-test-report.txt
+          if-no-files-found: ignore
