@@ -1,0 +1,54 @@
+
+name: LEX Subtitle Visibility Test
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - "LEX_SUBTITLE_VISIBILITY_TEST_SETUP.zip"
+      - ".github/workflows/test-lex-subtitle-visibility.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  subtitle-visibility:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: server/lex-api
+    env:
+      DATA_DIR: /tmp/lex-subtitle-visibility-data
+      FFMPEG_BIN: ffmpeg
+      FFPROBE_BIN: ffprobe
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install FFmpeg and OCR engine
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg tesseract-ocr
+          ffmpeg -filters 2>/dev/null | grep subtitles
+          tesseract --version
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Extract subtitle visibility test
+        run: |
+          unzip -o ../../LEX_SUBTITLE_VISIBILITY_TEST_SETUP.zip -d /tmp/lex-subtitle-package
+          cp /tmp/lex-subtitle-package/server/lex-api/tests/test_subtitle_visibility.py tests/
+
+      - name: Install Python dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements-dev.txt
+
+      - name: Check Python syntax
+        run: python -m compileall -q app tests
+
+      - name: Render video and verify subtitle with OCR
+        run: python -m pytest -v tests/test_subtitle_visibility.py
