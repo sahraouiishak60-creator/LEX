@@ -1,4 +1,5 @@
 
+import re
 import subprocess
 from pathlib import Path
 
@@ -10,6 +11,7 @@ from app.storage import ASSETS, save_json
 def run(args):
     result = subprocess.run(args, capture_output=True, text=True)
     assert result.returncode == 0, result.stderr[-3000:]
+    return result
 
 
 def make_audio(path, frequency, duration=4):
@@ -20,6 +22,27 @@ def make_audio(path, frequency, duration=4):
         "-c:a", "pcm_s16le",
         str(path)
     ])
+
+
+def measure_band_db(video_path, frequency):
+    result = run([
+        "ffmpeg", "-hide_banner",
+        "-i", str(video_path),
+        "-vn",
+        "-af",
+        f"bandpass=f={frequency}:width_type=h:width=100,volumedetect",
+        "-f", "null", "-"
+    ])
+
+    match = re.search(
+        r"mean_volume:\s*(-?inf|[-\d.]+)\s*dB",
+        result.stderr
+    )
+
+    assert match, f"Could not measure audio near {frequency} Hz"
+
+    value = match.group(1)
+    return float("-inf") if value == "-inf" else float(value)
 
 
 def test_renderer_mixes_narration_and_background_music(tmp_path):
@@ -39,7 +62,7 @@ def test_renderer_mixes_narration_and_background_music(tmp_path):
     make_audio(narration, 440)
     make_audio(music, 880)
 
-    asset_id = "audio-mix-test-source"
+    asset_id = "audio-mix-quality-test-source"
 
     (ASSETS / video.name).write_bytes(video.read_bytes())
 
@@ -50,9 +73,9 @@ def test_renderer_mixes_narration_and_background_music(tmp_path):
     )
 
     result = render_project(RenderRequest(
-        project_id="audio-mix-test",
+        project_id="audio-mix-quality-test",
         asset_ids=[asset_id],
-        output_name="audio-mix-test.mp4",
+        output_name="audio-mix-quality-test.mp4",
         aspect_ratio="16:9",
         narration_file=str(narration),
         music_file=str(music),
@@ -62,38 +85,36 @@ def test_renderer_mixes_narration_and_background_music(tmp_path):
     output = Path(result["path"])
     assert output.exists() and output.stat().st_size > 0
 
-    probe = subprocess.run(
-        [
-            "ffprobe", "-v", "error",
-            "-show_entries", "stream=codec_type,codec_name",
-            "-of", "json",
-            str(output)
-        ],
-        capture_output=True,
-        text=True
-    )
-
-    assert probe.returncode == 0, probe.stderr
+    probe = run([
+        "ffprobe", "-v", "error",
+        "-show_entries", "stream=codec_type,codec_name",
+        "-of", "json",
+        str(output)
+    ])
 
     import json
     streams = json.loads(probe.stdout)["streams"]
 
-    video_streams = [s for s in streams if s["codec_type"] == "video"]
-    audio_streams = [s for s in streams if s["codec_type"] == "audio"]
+    audio_streams = [
+        stream for stream in streams
+        if stream["codec_type"] == "audio"
+    ]
 
-    assert video_streams, "Output video stream is missing"
-    assert audio_streams, "Mixed audio stream is missing"
+    assert audio_streams, "Audio stream is missing"
     assert audio_streams[0]["codec_name"] == "aac"
 
-    decoded = subprocess.run(
-        [
-            "ffmpeg", "-v", "error",
-            "-i", str(output),
-            "-map", "0:a:0",
-            "-f", "null", "-"
-        ],
-        capture_output=True,
-        text=True
+    narration_db = measure_band_db(output, 440)
+    music_db = measure_band_db(output, 880)
+
+    assert narration_db > -30, (
+        f"Narration is too quiet: {narration_db} dB"
     )
 
-    assert decoded.returncode == 0, decoded.stderr
+    assert music_db > -50, (
+        f"Background music is missing or too quiet: {music_db} dB"
+    )
+
+    assert narration_db - music_db >= 8, (
+        "Narration should be at least 8 dB louder than background music. "
+        f"Narration={narration_db} dB, Music={music_db} dB"
+    )
