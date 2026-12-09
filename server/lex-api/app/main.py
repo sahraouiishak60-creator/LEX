@@ -1,5 +1,6 @@
 
 import json
+import mimetypes
 import urllib.parse
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor
@@ -9,7 +10,7 @@ from fastapi import FastAPI, HTTPException
 from fastapi.responses import FileResponse
 from fastapi.middleware.cors import CORSMiddleware
 
-from .storage import OUTPUTS
+from .storage import OUTPUTS, ASSETS, read_json, list_json
 from .config import settings
 from .models import PlanRequest, RenderRequest
 from .planner import create_plan
@@ -18,7 +19,7 @@ from .tts import generate_magpie
 from .render import render_project
 
 
-app = FastAPI(title=settings.app_name, version="0.2.0")
+app = FastAPI(title=settings.app_name, version="0.3.0")
 
 origins = [
     x.strip()
@@ -43,7 +44,7 @@ def request_json(url: str, timeout: int = 25):
     request = urllib.request.Request(
         url,
         headers={
-            "User-Agent": "LEX-VideoEditor/0.2 (media search)"
+            "User-Agent": "LEX-VideoEditor/0.3 (media search)"
         },
     )
 
@@ -53,6 +54,36 @@ def request_json(url: str, timeout: int = 25):
 
 def normalize_limit(limit: int) -> int:
     return min(max(int(limit), 1), 10)
+
+
+def safe_asset_path(asset_id: str):
+    if (
+        not asset_id
+        or Path(asset_id).name != asset_id
+        or asset_id in {".", ".."}
+    ):
+        raise HTTPException(400, "Invalid asset ID.")
+
+    metadata = read_json(ASSETS, asset_id)
+
+    if not metadata:
+        raise HTTPException(404, "Asset not found.")
+
+    filename = metadata.get("filename", "")
+
+    if (
+        not filename
+        or Path(filename).name != filename
+        or filename in {".", ".."}
+    ):
+        raise HTTPException(404, "Invalid asset metadata.")
+
+    path = ASSETS / filename
+
+    if not path.is_file():
+        raise HTTPException(404, "Asset file not found.")
+
+    return metadata, path
 
 
 # --------------------------------------------------
@@ -246,7 +277,6 @@ def search_all_sources(
             except Exception:
                 errors.append(name)
 
-    # Remove duplicate download URLs
     unique_results = []
     seen_urls = set()
 
@@ -273,7 +303,7 @@ def health():
     return {
         "status": "ok",
         "service": "LEX Server",
-        "version": "0.2.0",
+        "version": "0.3.0",
     }
 
 
@@ -397,6 +427,68 @@ def media_download(payload: dict):
             502,
             f"Download failed: {exc}",
         )
+
+
+# --------------------------------------------------
+# Saved media library
+# --------------------------------------------------
+
+@app.get(settings.api_prefix + "/media/library")
+def media_library():
+    assets = list_json(ASSETS)
+    results = []
+
+    for item in assets:
+        asset_id = item.get("id")
+        filename = item.get("filename")
+
+        if not asset_id or not filename:
+            continue
+
+        if (
+            Path(str(asset_id)).name != str(asset_id)
+            or Path(str(filename)).name != str(filename)
+        ):
+            continue
+
+        media_item = dict(item)
+        media_item["preview_url"] = (
+            settings.api_prefix + "/media/assets/" + str(asset_id)
+        )
+        media_item["download_url_local"] = media_item["preview_url"]
+
+        results.append(media_item)
+
+    results.sort(
+        key=lambda item: str(item.get("id", "")),
+        reverse=True,
+    )
+
+    return {
+        "count": len(results),
+        "assets": results,
+    }
+
+
+# --------------------------------------------------
+# Open or preview saved media
+# --------------------------------------------------
+
+@app.get(settings.api_prefix + "/media/assets/{asset_id}")
+def get_media_asset(asset_id: str):
+    metadata, path = safe_asset_path(asset_id)
+
+    media_type = mimetypes.guess_type(path.name)[0]
+
+    if not media_type:
+        media_type = "application/octet-stream"
+
+    return FileResponse(
+        path,
+        media_type=media_type,
+        filename=path.name,
+        content_disposition_type="inline",
+    )
 
 
 # --------------------------------------------------
